@@ -1,3 +1,5 @@
+#include "Canvas.h"
+#include "SvgDocument.h"
 #include "glib-object.h"
 #include <algorithm>
 #include <cstdint>
@@ -7,6 +9,7 @@
 #include <ostream>
 #include <stdexcept>
 #include <vector>
+// #include "SVGRenderer.h"
 
 extern "C" {
 
@@ -546,45 +549,56 @@ std::string createOutlineSVG(xmlDocPtr original, double progress,
 
 void renderFrame(xmlDocPtr doc, const std::string &originalSVG, double progress,
                  double dashLength, const std::string &filename) {
-  cairo_surface_t *surface =
-      cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
-  cairo_t *cr = cairo_create(surface);
-  cairo_set_source_rgb(cr, 0.05, 0.05, 0.05);
-  cairo_paint(cr);
+  // cairo_surface_t *surface =
+  //     cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+  // cairo_t *cr = cairo_create(surface);
+  // cairo_set_source_rgb(cr, 0.05, 0.05, 0.05);
+  // cairo_paint(cr);
 
+  Canvas canvas{width, height, {0.05, 0.05, 0.05}};
+  
   try {
+    SvgDocument originalSVGDoc{originalSVG};
     if (progress >= 1.0) {
-      drawSVG(cr, originalSVG);
+      // drawSVG(cr, originalSVG);
+      canvas.draw(originalSVGDoc);
     } else if (progress > 0.0) {
       if (progress <= 0.8) {
         double t = smooth(progress / 0.8);
 
-        std::string outline = createOutlineSVG(doc, t, dashLength);
+        // std::string outline = createOutlineSVG(doc, t, dashLength);
+        SvgDocument outlineDoc{createOutlineSVG(doc, t, dashLength)};
 
-        drawSVG(cr, outline);
+        // drawSVG(cr, outline);
+        canvas.draw(outlineDoc);
       } else {
         double t = smooth((progress - 0.8) / 0.2);
 
-        std::string outline = createOutlineSVG(doc, 1.0, dashLength);
+        // std::string outline = createOutlineSVG(doc, 1.0, dashLength);
+        SvgDocument outlineDoc{createOutlineSVG(doc, 1.0, dashLength)};
 
-        drawSVG(cr, outline, 1.0 - t);
-        drawSVG(cr, originalSVG, t);
+        // drawSVG(cr, outline, 1.0 - t);
+        canvas.draw(outlineDoc, 1.0 - t);
+        // drawSVG(cr, originalSVG, t);
+        canvas.draw(originalSVGDoc, t);
       }
     }
 
-    cairo_status_t status =
-        cairo_surface_write_to_png(surface, filename.c_str());
+    canvas.WriteToPng(filename);
 
-    if (status != CAIRO_STATUS_SUCCESS)
-      throw std::runtime_error(cairo_status_to_string(status));
+    // cairo_status_t status =
+    //     cairo_surface_write_to_png(surface, filename.c_str());
+    
+    // if (status != CAIRO_STATUS_SUCCESS)
+    //   throw std::runtime_error(cairo_status_to_string(status));
   } catch (...) {
-    cairo_destroy(cr);
-    cairo_surface_destroy(surface);
+    // cairo_destroy(cr);
+    // cairo_surface_destroy(surface);
     throw;
   }
 
-  cairo_destroy(cr);
-  cairo_surface_destroy(surface);
+  // cairo_destroy(cr);
+  // cairo_surface_destroy(surface);
 }
 
 void animateSVG(const std::string &input, const std::string &outputFolder,
