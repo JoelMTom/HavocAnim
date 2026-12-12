@@ -1,6 +1,5 @@
 #include "Canvas.h"
 #include "SvgDocument.h"
-#include "glib-object.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -9,7 +8,6 @@
 #include <ostream>
 #include <stdexcept>
 #include <vector>
-// #include "SVGRenderer.h"
 
 extern "C" {
 
@@ -45,76 +43,6 @@ namespace fs = std::filesystem;
 double smooth(double t) {
   t = std::clamp(t, 0.0, 1.0);
   return t * t * (3.0 - 2.0 * t);
-}
-
-std::string createSVG(double t) {
-  double progress = smooth(t);
-
-  double x = 150 + 980 * progress;
-  double y = height / 2.0;
-
-  double angle = 360 * progress;
-
-  double scale = 0.5 + 0.5 * progress;
-
-  char svg[4096];
-
-  std::snprintf(svg, sizeof(svg), R"svg(
-  <svg xmlns = "http://www.w3.org/2000/svg"
-    width = "%d" height = "%d"
-    viewBox = "0 0 %d %d">
-    <rect width = "100%%" height = "100%%" fill = "#111827"/>
-    <g transform="translate(%.3f %.3f) rotate(%.3f) scale(%.3f)">
-        <rect x = "-60" y = "-60" width = "120" height = "120" rx = "20" fill = "#3b82f6"/>
-        <circle cx = "0"  cy = "0" r = "25"  fill = "white"/>
-    </g>
-  </svg>
-  )svg",
-                width, height, width, height, x, y, angle, scale);
-
-  return std::string(svg);
-}
-
-void renderSVG(const std::string &svg, const std::string &filename) {
-  GError *error = nullptr;
-  RsvgHandle *handle = rsvg_handle_new_from_data(
-      reinterpret_cast<const guint8 *>(svg.data()), svg.size(), &error);
-
-  if (!handle) {
-    std::string msg = error ? error->message : "Unknown error";
-    if (error)
-      g_error_free(error);
-    throw std::runtime_error(msg);
-  }
-
-  cairo_surface_t *surface =
-      cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
-
-  cairo_t *cr = cairo_create(surface);
-
-  RsvgRectangle viewport = {0, 0, static_cast<double>(width),
-                            static_cast<double>(height)};
-
-  gboolean success = rsvg_handle_render_document(handle, cr, &viewport, &error);
-
-  if (!success) {
-    std::string msg = error ? error->message : "SVG render failed";
-    if (error)
-      g_error_free(error);
-    cairo_destroy(cr);
-    cairo_surface_destroy(surface);
-    g_object_unref(handle);
-    throw std::runtime_error(msg);
-  }
-
-  cairo_status_t status = cairo_surface_write_to_png(surface, filename.c_str());
-  cairo_destroy(cr);
-  cairo_surface_destroy(surface);
-  g_object_unref(handle);
-
-  if (status != CAIRO_STATUS_SUCCESS) {
-    throw std::runtime_error("Cannot write PNG");
-  }
 }
 
 static void check(int ret, const std::string &message) {
@@ -398,38 +326,6 @@ std::string serializeSVG(xmlDocPtr doc) {
   return svg;
 }
 
-void drawSVG(cairo_t *cr, const std::string &svg, double opacity = 1.0) {
-  GError *error = nullptr;
-
-  RsvgHandle *handle = rsvg_handle_new_from_data(
-      reinterpret_cast<const guint8 *>(svg.data()), svg.size(), &error);
-
-  if (!handle) {
-    std::string msg = error ? error->message : "Invalid SVG";
-    if (error)
-      g_error_free(error);
-    throw std::runtime_error(msg);
-  }
-
-  RsvgRectangle viewport = {0, 0, static_cast<double>(width),
-                            static_cast<double>(height)};
-  cairo_push_group(cr);
-  gboolean success = rsvg_handle_render_document(handle, cr, &viewport, &error);
-  cairo_pop_group_to_source(cr);
-
-  if (success)
-    cairo_paint_with_alpha(cr, opacity);
-
-  if (!success) {
-    std::string msg = error ? error->message : "Render failed";
-    if (error)
-      g_error_free(error);
-    g_object_unref(handle);
-    throw std::runtime_error(msg);
-  }
-  g_object_unref(handle);
-}
-
 bool isDrawable(const std::string &name) {
   return name == "path" || name == "circle" || name == "ellipse" ||
          name == "rect" || name == "line" || name == "polyline" ||
@@ -467,18 +363,19 @@ void animateNodes(xmlNodePtr node, double progress, double dashLength) {
       std::string stroke = getProperty(node, "stroke");
 
       std::string fill = getProperty(node, "fill");
-      
-      if(fill.empty()) {
+
+      if (fill.empty()) {
         std::string style = getProperty(node, "style");
         std::stringstream ss(style);
         std::string token;
-        while(std::getline(ss, token, ';')) {
+        while (std::getline(ss, token, ';')) {
           auto pos = token.find(':');
-          if(pos == std::string::npos) continue;
+          if (pos == std::string::npos)
+            continue;
           std::string key = token.substr(0, pos);
 
-          if(key == "fill") {
-            fill = token.substr(pos+1);
+          if (key == "fill") {
+            fill = token.substr(pos + 1);
           }
         }
       }
@@ -549,56 +446,28 @@ std::string createOutlineSVG(xmlDocPtr original, double progress,
 
 void renderFrame(xmlDocPtr doc, const std::string &originalSVG, double progress,
                  double dashLength, const std::string &filename) {
-  // cairo_surface_t *surface =
-  //     cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
-  // cairo_t *cr = cairo_create(surface);
-  // cairo_set_source_rgb(cr, 0.05, 0.05, 0.05);
-  // cairo_paint(cr);
-
   Canvas canvas{width, height, {0.05, 0.05, 0.05}};
-  
-  try {
-    SvgDocument originalSVGDoc{originalSVG};
-    if (progress >= 1.0) {
-      // drawSVG(cr, originalSVG);
-      canvas.draw(originalSVGDoc);
-    } else if (progress > 0.0) {
-      if (progress <= 0.8) {
-        double t = smooth(progress / 0.8);
 
-        // std::string outline = createOutlineSVG(doc, t, dashLength);
-        SvgDocument outlineDoc{createOutlineSVG(doc, t, dashLength)};
+  SvgDocument originalSVGDoc{originalSVG};
+  if (progress >= 1.0) {
+    canvas.draw(originalSVGDoc);
+  } else if (progress > 0.0) {
+    if (progress <= 0.8) {
+      double t = smooth(progress / 0.8);
 
-        // drawSVG(cr, outline);
-        canvas.draw(outlineDoc);
-      } else {
-        double t = smooth((progress - 0.8) / 0.2);
+      SvgDocument outlineDoc{createOutlineSVG(doc, t, dashLength)};
+      canvas.draw(outlineDoc);
 
-        // std::string outline = createOutlineSVG(doc, 1.0, dashLength);
-        SvgDocument outlineDoc{createOutlineSVG(doc, 1.0, dashLength)};
+    } else {
+      double t = smooth((progress - 0.8) / 0.2);
 
-        // drawSVG(cr, outline, 1.0 - t);
-        canvas.draw(outlineDoc, 1.0 - t);
-        // drawSVG(cr, originalSVG, t);
-        canvas.draw(originalSVGDoc, t);
-      }
+      SvgDocument outlineDoc{createOutlineSVG(doc, 1.0, dashLength)};
+      canvas.draw(outlineDoc, 1.0 - t);
+      canvas.draw(originalSVGDoc, t);
     }
-
-    canvas.WriteToPng(filename);
-
-    // cairo_status_t status =
-    //     cairo_surface_write_to_png(surface, filename.c_str());
-    
-    // if (status != CAIRO_STATUS_SUCCESS)
-    //   throw std::runtime_error(cairo_status_to_string(status));
-  } catch (...) {
-    // cairo_destroy(cr);
-    // cairo_surface_destroy(surface);
-    throw;
   }
 
-  // cairo_destroy(cr);
-  // cairo_surface_destroy(surface);
+  canvas.WriteToPng(filename);
 }
 
 void animateSVG(const std::string &input, const std::string &outputFolder,
